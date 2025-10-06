@@ -1,25 +1,73 @@
+#include <asm-generic/errno-base.h>
+#include <poll.h>
 #include <pty.h>
+#include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/poll.h>
 #include <sys/select.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <utmp.h>
 
-int onchilddie() { return 0; }
+int pid;
 
+void onChildDie() {
+
+  int stat;
+  int deadChild = waitpid(pid, &stat, WNOHANG);
+
+  if (deadChild != pid)
+    return;
+
+  printf("CHILD PROCESS TERMINATED\n");
+  exit(0);
+}
+
+int forwardFD(int fdR, int fdW, char *buffer, size_t bufferSize) {
+  int n = read(fdR, buffer, bufferSize);
+  if (n <= 0)
+    return -1;
+  write(fdW, buffer, n);
+  return 0;
+}
+
+void run(int master) {
+  char buf[BUFSIZ];
+  int pollReturn;
+  struct pollfd fds[2];
+
+  fds[0].fd = STDIN_FILENO;
+  fds[0].events = POLLIN;
+  fds[1].fd = master;
+  fds[1].events = POLLIN;
+
+  while (1) {
+
+    pollReturn = poll(fds, 2, -1);
+    if (pollReturn < 0) {
+      if (pollReturn == EINTR)
+        continue;
+      perror("select");
+      exit(EXIT_FAILURE);
+    }
+
+    if (fds[0].revents & POLLIN)
+      if (forwardFD(STDIN_FILENO, master, buf, sizeof(buf)) < 0)
+        break;
+    if (fds[1].revents & POLLIN)
+      if (forwardFD(master, STDOUT_FILENO, buf, sizeof(buf)) < 0)
+        break;
+  }
+}
 int main() {
 
   /* Declaring key variables */
   int master;
   int slave;
-  int pid;
-  int n;
   char name[100];
-  char buf[1024];
-  fd_set rfd;
-
   char *cmd = "/bin/zsh";
-
   char **args = malloc(2 * sizeof(char *));
   args[0] = cmd;
   args[1] = NULL;
@@ -35,6 +83,7 @@ int main() {
   case -1:
     perror("Failed to spawn fork");
     exit(EXIT_FAILURE);
+
   case 0: /* Child process that will spawn shell*/
     printf("Child process, this is where shell will be\n pid: %d\tppid: %d\n",
            getpid(), getppid());
@@ -43,37 +92,16 @@ int main() {
     perror("shell failed");
     exit(EXIT_FAILURE);
     break;
+
   default: /* Parent process that will act as the terminal*/
     printf(
         "Parent process, this is where somehing will be\n pid: %d\tppid: %d\n",
         getpid(), getppid());
     close(slave);
-    /*TODO: Implement SIGCHLD handling so that applicatin terminates correctly*/
+    signal(SIGCHLD, onChildDie);
     /*Loop for the terminal, need to keep track of fd's in different states
      * is it readble*/
-    while (1) {
-      FD_SET(master, &rfd);
-      FD_SET(STDIN_FILENO, &rfd);
-
-      if (select((master > STDIN_FILENO ? master : STDIN_FILENO) + 1, &rfd,
-                 NULL, NULL, NULL) < 0) {
-        perror("ERROR SELECT");
-        exit(EXIT_FAILURE);
-      }
-
-      if (FD_ISSET(STDIN_FILENO, &rfd)) {
-        n = read(STDIN_FILENO, buf, sizeof(buf));
-        if (n <= 0)
-          break;
-        write(master, buf, n);
-      }
-      if (FD_ISSET(master, &rfd)) {
-        n = read(master, buf, sizeof(buf));
-        if (n <= 0)
-          break;
-        write(STDOUT_FILENO, buf, n);
-      }
-    }
+    run(master);
   }
 
   return 0;
