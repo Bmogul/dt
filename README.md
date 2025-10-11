@@ -10,7 +10,7 @@ DT is a basic terminal program that creates a pseudo-terminal pair and spawns a 
 
 - **PTY Creation**: Uses `openpty()` to create master/slave pseudo-terminal pairs
 - **Shell Spawning**: Forks a child process and executes a shell (default: `/bin/zsh`)
-- **I/O Multiplexing**: Implements `select()` for handling bidirectional communication between stdin/stdout and the PTY master
+- **I/O Multiplexing**: Implements `poll()` for handling bidirectional communication between stdin/stdout and the PTY master (migrated from `select()` for a more modern approach)
 - **POSIX Compliant**: Written in standard C with strict compiler flags
 
 ## Current Implementation
@@ -21,7 +21,7 @@ The program operates as follows:
 2. Forks a child process
    - **Child**: Attaches to the PTY slave using `login_tty()` and executes the shell
    - **Parent**: Monitors both stdin and the PTY master for I/O events
-3. Uses `select()` to multiplex I/O between:
+3. Uses `poll()` to multiplex I/O between:
    - User input (stdin) → PTY master → shell
    - Shell output → PTY master → stdout
 
@@ -44,7 +44,6 @@ The program will display the master/slave file descriptors and PTY device name, 
 
 ## Known Limitations / TODOs
 
-- **No SIGCHLD handling**: Application doesn't terminate correctly when the child shell exits (see main.c:51)
 - **No terminal capabilities**: Missing termios configuration for proper terminal behavior
 - **CLI only**: Currently terminal I/O is directly to stdin/stdout
 
@@ -52,7 +51,7 @@ The program will display the master/slave file descriptors and PTY device name, 
 
 The end goal is to create a GUI-based PTY terminal emulator. Future enhancements will include:
 
-1. **Signal Handling**: Proper SIGCHLD handling for clean termination
+1. ~~**Signal Handling**: Proper SIGCHLD handling for clean termination~~ ✓ Implemented
 2. **Terminal State Management**: Implement proper termios configuration
 3. **GUI Framework Integration**: Replace stdin/stdout I/O with GUI rendering
 4. **Terminal Emulation**: VT100/xterm escape sequence parsing
@@ -63,7 +62,7 @@ The end goal is to create a GUI-based PTY terminal emulator. Future enhancements
 
 - **PTY Devices**: Uses Unix98 PTYs via `openpty()` from `<pty.h>`
 - **Process Model**: Fork/exec pattern with parent as terminal frontend
-- **I/O Model**: Non-blocking I/O multiplexing via `select()`
+- **I/O Model**: Non-blocking I/O multiplexing via `poll()`
 - **Shell**: Configurable shell command (currently hardcoded to `/bin/zsh`)
 
 ## Dependencies

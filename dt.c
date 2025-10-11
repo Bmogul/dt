@@ -8,15 +8,20 @@
 #include <sys/poll.h>
 #include <sys/select.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 #include <utmp.h>
 
+#include "termios_printer.h"
+
 int pid;
 
-void onChildDie() {
+void onChildDie(int sig) {
 
   int stat;
-  int deadChild = waitpid(pid, &stat, WNOHANG);
+  int deadChild;
+  (void)sig;
+  deadChild = waitpid(pid, &stat, WNOHANG);
 
   if (deadChild != pid)
     return;
@@ -61,6 +66,7 @@ void run(int master) {
         break;
   }
 }
+
 int main() {
 
   /* Declaring key variables */
@@ -69,6 +75,7 @@ int main() {
   char name[100];
   char *cmd = "/bin/zsh";
   char **args = malloc(2 * sizeof(char *));
+  struct termios termios_p;
   args[0] = cmd;
   args[1] = NULL;
 
@@ -88,6 +95,19 @@ int main() {
     printf("Child process, this is where shell will be\n pid: %d\tppid: %d\n",
            getpid(), getppid());
     login_tty(slave);
+
+    /*Termios configure*/
+    tcgetattr(slave, &termios_p);
+
+      print_termios_config(termios_p);
+    cfmakeraw(&termios_p);
+
+    termios_p.c_lflag |= (ECHO | ISIG | ICANON); /* baseline terminal */
+    tcsetattr(slave, TCSADRAIN, &termios_p);
+      print_termios_config(termios_p);
+
+    setenv("TERM", "xterm-256color", 1);
+
     execvp(cmd, args);
     perror("shell failed");
     exit(EXIT_FAILURE);
@@ -97,10 +117,12 @@ int main() {
     printf(
         "Parent process, this is where somehing will be\n pid: %d\tppid: %d\n",
         getpid(), getppid());
+
     close(slave);
     signal(SIGCHLD, onChildDie);
     /*Loop for the terminal, need to keep track of fd's in different states
      * is it readble*/
+
     run(master);
   }
 
